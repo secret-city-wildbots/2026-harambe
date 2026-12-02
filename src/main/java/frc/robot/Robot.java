@@ -58,12 +58,18 @@ public class Robot extends TimedRobot {
 
     @Override
     public void robotInit() {
-        DogLog.setOptions(new DogLogOptions()
+        DogLog.setOptions(logOptions());
+        DogLog.setPdh(new PowerDistribution());
+    }
+
+    /** DogLog's settings, in their own method so a test can check them. */
+    static DogLogOptions logOptions() {
+        return new DogLogOptions()
             .withLogExtras(true)
             .withCaptureDs(true)
-            .withNtPublish(true)
-            .withCaptureNt(true));
-        DogLog.setPdh(new PowerDistribution());
+            // No withNtPublish(true): DogLog's default publishes to NetworkTables live, except when the robot is
+            // connected to a competition field (FMS). The log file gets everything either way. See the PR.
+            .withCaptureNt(true);
     }
 
     @Override
