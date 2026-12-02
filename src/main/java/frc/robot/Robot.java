@@ -4,7 +4,6 @@
 
 package frc.robot;
 
-import com.ctre.phoenix6.Utils;
 import dev.doglog.DogLog;
 import dev.doglog.DogLogOptions;
 import edu.wpi.first.wpilibj.PowerDistribution;
@@ -88,8 +87,8 @@ public class Robot extends TimedRobot {
         if (kUseLimelight) {
             var llMeasurement = LimelightHelpers.getBotPoseEstimate_wpiBlue("limelight");
             if (llMeasurement != null) {
-                m_robotContainer.drivetrain.addVisionMeasurement(
-                    llMeasurement.pose, Utils.fpgaToCurrentTime(llMeasurement.timestampSeconds));
+                // Pass the Limelight timestamp unchanged: the drivetrain converts it (see CommandSwerveDrivetrain)
+                m_robotContainer.drivetrain.addVisionMeasurement(llMeasurement.pose, llMeasurement.timestampSeconds);
             }
         }
 
