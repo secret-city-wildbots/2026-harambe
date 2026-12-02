@@ -7,6 +7,8 @@ import edu.wpi.first.math.geometry.Rotation2d;
 import edu.wpi.first.math.geometry.Translation2d;
 import edu.wpi.first.wpilibj2.command.SubsystemBase;
 
+import com.pathplanner.lib.util.FlippingUtil;
+
 // Import Actors, Utils & Constants
 import java.util.function.Supplier;
 import java.util.function.DoubleSupplier;
@@ -35,8 +37,9 @@ public class Vision extends SubsystemBase {
     }
 
     // Used to define a rectangular vision zone on field 
-    // Since coordinates are relative to blue-origin whether were on red or blue side
-    // We only need to take in the value of the blue and red AprilTags    
+    // The box is written for the BLUE half of the field (blue-origin coordinates).
+    // On red, the robot's pose is turned around into the blue half before checking (see getAllowedTagsForCurrentZone),
+    // so one box covers both, with the blue and red AprilTags for that spot.
     private record VisionZone(
         double xMin,
         double xMax,
@@ -367,8 +370,7 @@ public class Vision extends SubsystemBase {
     }
 
     /*
-     * Checks whether a pose is inside a given zone.
-     * Since your zones are fixed field locations, there is NO mirroring here.
+     * Checks whether a pose is inside a given zone's box. The caller turns red poses around first.
      */
     private boolean isPoseInZone(Pose2d pose, VisionZone zone) {
         double x = pose.getX();
@@ -395,8 +397,12 @@ public class Vision extends SubsystemBase {
         Pose2d currentPose = poseSupplier.get();
         boolean redAlliance = isRedAlliance();
 
+        // The zone boxes are for the blue half. The 2026 field is rotated, not mirrored: the red half is the blue
+        // half turned around (x -> 16.54 - x, y -> 8.07 - y). So on red, turn our pose the same way, then check.
+        Pose2d zonePose = redAlliance ? FlippingUtil.flipFieldPose(currentPose) : currentPose;
+
         for (VisionZone zone : StructureZones) {
-            if (isPoseInZone(currentPose, zone)) {
+            if (isPoseInZone(zonePose, zone)) {
                 return redAlliance ? zone.redTags() : zone.blueTags();
             }
         }
