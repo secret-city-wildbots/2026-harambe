@@ -12,7 +12,7 @@ public class RotateHookToPositionCommand extends Command {
     // Real Variables
     private final Elevator elevatorHook;
     private final double targetAngle;
-    private static final double ANGLE_TOLERANCE = ElevatorConstants.angleTolerance; // degrees
+    private static final double TOLERANCE_ROTATIONS = ElevatorConstants.hookToleranceRotations;
 
     /**
      * Creates and sets up the RotateHookToPositionCommand
@@ -59,6 +59,6 @@ public class RotateHookToPositionCommand extends Command {
     @Override
     public boolean isFinished() {
         // check to see where to end the command
-        return Math.abs(elevatorHook.getCurrentAngle() - targetAngle) <= ANGLE_TOLERANCE;
+        return Math.abs(elevatorHook.getCurrentAngle() - targetAngle) <= TOLERANCE_ROTATIONS;
     }
 }

@@ -57,7 +57,9 @@ public final class Constants {
         public static final double hookDeployedPos[] = { 0.11, 0.147, 0.157 };
         public static final double hookRecockPos = 1.23;
         public static final double hookPosForTopRungClearance = 0.1705; // 0.06 dc needed ; may be .177 (originally .167)
-        public static final double angleTolerance = 2.0;
+        // The hook CANcoder reads in rotations (1.0 = one full turn), like the hook positions above.
+        // 2 degrees, written in rotations: 2 / 360 = 0.0056 rotations.
+        public static final double hookToleranceRotations = 2.0 / 360.0;
     }
 
     public static class ShooterConstants {

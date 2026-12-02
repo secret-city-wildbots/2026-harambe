@@ -206,7 +206,7 @@ public class ElevatorReal implements Elevator {
     // Sensor Controls
 
     /**
-     * Get the encoder position in degrees
+     * Get the hook encoder's absolute position, in rotations (1.0 = one full turn)
      */
     public double getCurrentAngle() {
         // We get the absolute position of the encoder (-1 - 1 rotations) and multiply
