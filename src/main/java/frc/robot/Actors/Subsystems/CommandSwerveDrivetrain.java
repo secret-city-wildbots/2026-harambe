@@ -314,8 +314,12 @@ public class CommandSwerveDrivetrain extends TunerSwerveDrivetrain implements Su
 
     @Override
     public void resetPose(Pose2d pose) {
-        if (this.mapleSimSwerveDrivetrain != null) mapleSimSwerveDrivetrain.mapleSimDrive.setSimulationWorldPose(pose);
-        Timer.delay(0.1); // wait for simulation to update
+        if (this.mapleSimSwerveDrivetrain != null) {
+            // Simulation only: move the simulated robot, then give the physics a moment to catch up.
+            // Never wait like this on the real robot: Timer.delay stops the whole robot loop.
+            mapleSimSwerveDrivetrain.mapleSimDrive.setSimulationWorldPose(pose);
+            Timer.delay(0.1);
+        }
         super.resetPose(pose);
     }
 
