@@ -191,7 +191,7 @@ public class RobotContainer {
         ShotPredictor.getAdjustedHub(ChassisSpeeds.fromRobotRelativeSpeeds(
             drivetrain.getState().Speeds,
             drivetrain.getState().Pose.getRotation()),
-            drivetrain.getPose().getTranslation().getDistance(ShotPredictor.hubPosition));
+            drivetrain.getPose().getTranslation().getDistance(ShotPredictor.hubPosition()));
 
         joystick.leftBumper().toggleOnTrue(Commands.runEnd(intake::startIntaking, intake::stop, intake));
         joystick.leftTrigger(0.4).whileTrue(new Shoot(shooter, indexer, transfer));
