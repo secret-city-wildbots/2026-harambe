@@ -6,7 +6,7 @@ Expands every .auto into its full ordered path sequence, replays the
 EventTrigger markers in firing order, and tells you what the robot will
 actually do -- so you don't have to count AimAndShoot markers by hand.
 
-AimAndShoot is bound with .toggleOnTrue, so it alternates START / STOP.
+Every marker is bound with .toggleOnTrue, so each one alternates START / STOP.
 That's intentional. What this tool does is COUNT THE PARITY FOR YOU and
 flag the cases where the count silently desyncs from what you expect.
 
@@ -37,29 +37,25 @@ ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 PP = os.path.join(ROOT, "src", "main", "deploy", "pathplanner")
 
 # ---------------------------------------------------------------------------
-# VERIFY THIS BEFORE TRUSTING THE ANALYSIS IN THIS REPO. Carried over from
-# 2026-Robot: as of the port this repo binds no EventTriggers and none of the
-# commands named below exist here, so it is a template. A wrong entry produces
-# confidently wrong findings.
-#
-# Model of the EventTrigger bindings in RobotContainer.java.
+# Model of the EventTrigger bindings in RobotContainer.java. Checked against
+# RobotContainer on ROBORODEO. A wrong entry produces confidently wrong
+# findings, so PathPlannerAnalysisTest fails if this table, the Java one in
+# PathPlannerAnalysis.java and RobotContainer disagree.
 #   kind:     "onTrue" | "toggleOnTrue"
 #   forever:  True if the command has no isFinished(), so it holds its
 #             requirements until something else cancels it.
+# A marker name missing from this table is bound to nothing, so it does
+# nothing when it fires. That is a warning, not a load failure.
 # ---------------------------------------------------------------------------
 TRIGGERS = {
-    "Intake":        dict(kind="onTrue", cmd="AutoIntakeExtend",
-                          reqs={"intake", "intakeExtension"}, forever=False),
-    "IntakeRetract": dict(kind="onTrue", cmd="AutoIntakeRetract",
-                          reqs={"intake", "intakeExtension"}, forever=False),
-    "StopIntake":    dict(kind="onTrue", cmd="AutoIntakeStop",
-                          reqs={"intake"}, forever=False),
-    "Shoot":         dict(kind="onTrue", cmd="AutoStartIndexCommand",
-                          reqs={"transfer", "indexer"}, forever=False),
-    "ShootStop":     dict(kind="onTrue", cmd="AutoStopIndexCommand",
-                          reqs={"transfer", "indexer"}, forever=False),
-    "AimAndShoot":   dict(kind="toggleOnTrue", cmd="AimAndShootCommand",
-                          reqs={"shooter", "transfer", "indexer"}, forever=True),
+    "Intake":      dict(kind="toggleOnTrue", cmd="Intake runEnd",
+                        reqs={"intake"}, forever=True),
+    "AimAndShoot": dict(kind="toggleOnTrue", cmd="Shoot",
+                        reqs={"shooter", "transfer", "indexer"}, forever=True),
+    "SimpleShoot": dict(kind="toggleOnTrue", cmd="SimpleShoot",
+                        reqs={"shooter", "transfer", "indexer"}, forever=True),
+    "ClimbL1":     dict(kind="toggleOnTrue", cmd="ClimbSequenceL1",
+                        reqs={"lift"}, forever=False),
 }
 
 ERR, WARN, INFO = "ERROR", "WARN", "INFO"
@@ -111,7 +107,7 @@ def static_issues(paths):
                 issues["unnamed marker"].append(f"{pname}: @ {pos:.2f}")
                 continue
             if name not in TRIGGERS:
-                issues["trigger not bound in RobotContainer"].append(
+                issues["trigger not bound in RobotContainer (marker does nothing)"].append(
                     f"{pname}: '{name}' @ {pos:.2f}")
             if pos > max_pos + 1e-6:
                 issues["marker past end of path (NEVER FIRES)"].append(
@@ -154,10 +150,8 @@ def replay(aname, aj, paths):
                 events.append((val, pos, name))
 
     # --- state ---
-    shot_running = False       # is AimAndShootCommand scheduled?
-    shot_started_at = None
-    held = {}                  # requirement -> (cmd, path, pos)
-    intake = "retracted"
+    running = {}               # trigger name -> where its command started
+    held = {}                  # requirement -> trigger name holding it
     lines = []
     shot_n = 0
 
@@ -165,67 +159,50 @@ def replay(aname, aj, paths):
         b = TRIGGERS.get(name)
         loc = f"{pth} @{pos:.2f}"
         if b is None:
-            findings.append((ERR, f"[{loc}] '{name}' is not bound in RobotContainer"))
+            # PathPlanner just sets a flag nobody reads. The auto still loads.
+            findings.append((WARN, f"[{loc}] '{name}' is not bound in RobotContainer, "
+                                   f"so this marker does nothing"))
             continue
 
-        # ---------- AimAndShoot: the toggle ----------
-        if name == "AimAndShoot":
-            if shot_running:
-                shot_running = False
-                held = {k: v for k, v in held.items() if v[0] != "AimAndShootCommand"}
-                lines.append(f"    [{loc}] AimAndShoot  ->  STOP shot #{shot_n}")
-            else:
-                shot_n += 1
-                shot_running = True
-                shot_started_at = loc
-                for r in b["reqs"]:
-                    held[r] = ("AimAndShootCommand", pth, pos)
-                lines.append(f"    [{loc}] AimAndShoot  ->  START shot #{shot_n}")
+        # ---------- a toggle that is already running: this marker stops it ----------
+        if b["kind"] == "toggleOnTrue" and name in running:
+            del running[name]
+            held = {r: n for r, n in held.items() if n != name}
+            lines.append(f"    [{loc}] {name}  ->  STOP")
             continue
 
-        # ---------- everything else ----------
-        stolen = {}
-        for r in b["reqs"]:
-            if r in held and held[r][0] != b["cmd"]:
-                stolen.setdefault(held[r], set()).add(r)
+        # ---------- starting: anything holding our requirements is cancelled ----------
+        for other in sorted({held[r] for r in b["reqs"] if r in held and held[r] != name}):
+            rs = sorted(r for r in b["reqs"] if held.get(r) == other)
+            findings.append((ERR,
+                f"[{loc}] '{name}' requires {rs} and CANCELS '{other}' "
+                f"started at [{running[other]}]. "
+                f"This breaks your even/odd count: that toggle silently flips back "
+                f"to OFF without a '{other}' marker, so your NEXT '{other}' "
+                f"marker will START it when you expect it to stop."))
+            lines.append(f"    [{loc}] {name}  ->  cancels {other} (DESYNC)")
+            del running[other]
+            held = {r: n for r, n in held.items() if n != other}
 
-        for (ocmd, opth, opos), rs in stolen.items():
-            if ocmd == "AimAndShootCommand":
-                findings.append((ERR,
-                    f"[{loc}] '{name}' requires {sorted(rs)} and CANCELS the shot "
-                    f"started at [{opth} @{opos:.2f}]. "
-                    f"This breaks your even/odd count: the toggle silently flips back "
-                    f"to OFF without an AimAndShoot marker, so your NEXT AimAndShoot "
-                    f"marker will START a shot when you expect it to stop one."))
-                shot_running = False
-                lines.append(f"    [{loc}] {name}  ->  cancels shot #{shot_n} (DESYNC)")
-            held = {k: v for k, v in held.items() if v[0] != ocmd}
-
-        if not stolen:
-            lines.append(f"    [{loc}] {name}")
-
-        # intake state machine
-        if name == "Intake":
-            if intake == "extended":
-                findings.append((WARN, f"[{loc}] 'Intake' fired while intake is already extended"))
-            intake = "extended"
-        elif name in ("IntakeRetract", "StopIntake"):
-            if intake != "extended":
-                findings.append((WARN, f"[{loc}] '{name}' fired but intake was never extended"))
-            intake = "retracted"
+        if "shooter" in b["reqs"]:
+            shot_n += 1
+        if b["forever"]:
+            running[name] = loc
+            for r in b["reqs"]:
+                held[r] = name
+        lines.append(f"    [{loc}] {name}  ->  START")
 
     # --- end-of-auto state ---
-    if shot_running:
-        # Intentional: leaving the shooter spun up into teleop is a valid choice.
+    for name, started in running.items():
+        # Can be intentional (leaving the shooter spun up into teleop).
         # Reported so the parity is visible, not because it is wrong.
         findings.append((WARN,
-            f"ends with shot #{shot_n} still running (started at [{shot_started_at}]) "
-            f"— odd AimAndShoot count, shooter carries into teleop"))
-    if intake == "extended":
-        findings.append((WARN, "auto ends with intake still extended"))
+            f"auto ends with '{name}' still running (started at [{started}]) "
+            f"— odd '{name}' count, it carries into teleop"))
 
+    shooting = any("shooter" in TRIGGERS[n]["reqs"] for n in running)
     summary = (f"{npaths} paths, {len(events)} markers, "
-               f"{shot_n} shot(s), shooter {'RUNNING' if shot_running else 'off'} at end")
+               f"{shot_n} shot(s), shooter {'RUNNING' if shooting else 'off'} at end")
     return summary, lines, findings
 
 
