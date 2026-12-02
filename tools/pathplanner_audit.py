@@ -62,6 +62,10 @@ TRIGGERS = {
                           reqs={"shooter", "transfer", "indexer"}, forever=True),
 }
 
+# Names RobotContainer.registerNamedCommands registers. RegisteredNamedCommandsTest
+# fails if this, RobotContainer and PathPlannerAnalysis.java disagree.
+REGISTERED_NAMED_COMMANDS = {"AimAndShoot", "NamedAimAndShoot"}
+
 ERR, WARN, INFO = "ERROR", "WARN", "INFO"
 
 
@@ -141,9 +145,11 @@ def replay(aname, aj, paths):
 
     for kind, val in seq:
         if kind == "named":
-            findings.append((ERR,
-                f"auto-level NamedCommand '{val}': NamedCommands.registerCommand "
-                f"is never called anywhere in the Java, so this auto fails to load"))
+            if val not in REGISTERED_NAMED_COMMANDS:
+                # PathPlanner swaps in Commands.none(): the auto loads, but skips this step.
+                findings.append((ERR,
+                    f"auto-level NamedCommand '{val}' is never registered, so PathPlanner "
+                    f"runs nothing there and the auto skips it"))
             continue
         npaths += 1
         if val not in paths:

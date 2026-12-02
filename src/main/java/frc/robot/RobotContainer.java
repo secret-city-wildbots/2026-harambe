@@ -11,6 +11,7 @@ import org.ironmaple.simulation.drivesims.AbstractDriveTrainSimulation;
 import com.ctre.phoenix6.swerve.SwerveModule.DriveRequestType;
 import com.ctre.phoenix6.swerve.SwerveRequest;
 import com.pathplanner.lib.auto.AutoBuilder;
+import com.pathplanner.lib.auto.NamedCommands;
 import com.pathplanner.lib.commands.PathPlannerAuto;
 import com.pathplanner.lib.pathfinding.Pathfinder;
 import com.pathplanner.lib.events.EventTrigger;
@@ -137,6 +138,8 @@ public class RobotContainer {
             elevator = new ElevatorSim();
         }
 
+        registerNamedCommands(shooter, indexer, transfer);
+
         new EventTrigger("Intake").toggleOnTrue(Commands.runEnd(intake::startIntaking, intake::stop, intake));
         new EventTrigger("AimAndShoot").toggleOnTrue(new Shoot(shooter, indexer, transfer));
         new EventTrigger("SimpleShoot").toggleOnTrue(new SimpleShoot(shooter, indexer, transfer, 55));
@@ -158,6 +161,27 @@ public class RobotContainer {
 
         drivetrain.resetPose(new Pose2d(3, 3, new Rotation2d()));
 
+    }
+
+    /** How long an auto-level shot runs before the auto moves on. A guess: see the open question in the PR. */
+    private static final double AUTO_SHOT_SECONDS = 3.0;
+
+    /**
+     * Registers the commands that autos call by name (a "named command" block in PathPlanner).
+     * This must run before any PathPlannerAuto is built. A name that isn't registered becomes
+     * Commands.none(): the auto still runs, and silently skips that step.
+     *
+     * <p>Each shot is a proxy (asProxy) so the auto doesn't take over the shooter. Otherwise an
+     * AimAndShoot marker in the same auto would need the shooter too, and cancel the whole auto.
+     *
+     * <p>"Shoot" and "ShootStop" are left out on purpose: they are also commands on event markers
+     * in seven paths, so registering them would change those autos too. See the PR.
+     */
+    static void registerNamedCommands(Shooter shooter, Indexer indexer, Transfer transfer) {
+        NamedCommands.registerCommand("AimAndShoot",
+            new Shoot(shooter, indexer, transfer).withTimeout(AUTO_SHOT_SECONDS).asProxy());
+        NamedCommands.registerCommand("NamedAimAndShoot",
+            new Shoot(shooter, indexer, transfer).withTimeout(AUTO_SHOT_SECONDS).asProxy());
     }
 
     /**

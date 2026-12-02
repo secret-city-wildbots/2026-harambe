@@ -77,6 +77,17 @@ public final class PathPlannerAnalysis {
         "AimAndShoot", new Trigger("toggleOnTrue", "AimAndShootCommand",
             Set.of("shooter", "transfer", "indexer"), true));
 
+    /**
+     * Mirror of the names RobotContainer.registerNamedCommands registers.
+     * RegisteredNamedCommandsTest fails if this, RobotContainer and
+     * tools/pathplanner_audit.py disagree.
+     */
+    private static final Set<String> REGISTERED_NAMED_COMMANDS = Set.of("AimAndShoot", "NamedAimAndShoot");
+
+    static Set<String> registeredNamedCommands() {
+        return REGISTERED_NAMED_COMMANDS;
+    }
+
     private static final String[][] ZONES = {
         { "LT-", "Left Trench" }, { "RT-", "Right Trench" }, { "LB-", "Left Bump" },
         { "RB-", "Right Bump" }, { "OUT-", "Outpost" }, { "CTR-", "Center / Mid" },
@@ -214,8 +225,11 @@ public final class PathPlannerAnalysis {
             events.sort((a, b) -> Double.compare(num(a.get("g")), num(b.get("g"))));
 
             for (String n : named) {
-                issues.add(issue("err", "auto-level NamedCommand '" + n
-                    + "': NamedCommands.registerCommand is never called, so this auto fails to load"));
+                if (!REGISTERED_NAMED_COMMANDS.contains(n)) {
+                    // PathPlanner swaps in Commands.none(): the auto loads, but silently skips this step.
+                    issues.add(issue("err", "auto-level NamedCommand '" + n
+                        + "' is never registered, so PathPlanner runs nothing there and the auto skips it"));
+                }
             }
 
             // --- replay the markers -------------------------------------
@@ -306,7 +320,7 @@ public final class PathPlannerAnalysis {
             a.put("issues", issues);
             a.put("errors", errs);
             a.put("warns", warns);
-            a.put("loadable", named.isEmpty() && errs == 0);
+            a.put("loadable", errs == 0);
             autoOut.put(aName, a);
         }
 
