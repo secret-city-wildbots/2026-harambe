@@ -141,6 +141,9 @@ public class RobotContainer {
         new EventTrigger("AimAndShoot").toggleOnTrue(new Shoot(shooter, indexer, transfer));
         new EventTrigger("SimpleShoot").toggleOnTrue(new SimpleShoot(shooter, indexer, transfer, 55));
         new EventTrigger("ClimbL1").toggleOnTrue(new ClimbSequenceL1(elevator));
+        // Markers that stop (and retract) the intake. A best guess at what they were meant to do: see the PR.
+        new EventTrigger("IntakeRetract").onTrue(stopIntake(intake));
+        new EventTrigger("StopIntake").onTrue(stopIntake(intake));
 
         dashboard = new Dashboard(drivetrain, shooter, indexer, transfer, intake,
             cmd -> armedAuto = cmd);
@@ -158,6 +161,14 @@ public class RobotContainer {
 
         drivetrain.resetPose(new Pose2d(3, 3, new Rotation2d()));
 
+    }
+
+    /**
+     * Stops and retracts the intake. It requires the intake, so it interrupts whatever else is
+     * running it (like the "Intake" toggle), and that command's end() runs too.
+     */
+    static Command stopIntake(Intake intake) {
+        return Commands.runOnce(intake::stop, intake);
     }
 
     /**
