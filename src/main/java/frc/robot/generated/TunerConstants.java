@@ -53,15 +53,14 @@ public class TunerConstants {
 
     // The stator current at which the wheels start to slip;
     // This needs to be tuned to your individual robot
-    private static final Current kSlipCurrent = Amps.of(120);
+    // CTRE uses this as the drive motors' stator current limit. It REPLACES any stator limit in
+    // driveInitialConfigs, so this is the one place to set it. (A guess at what we want: see the PR.)
+    private static final Current kSlipCurrent = Amps.of(RobotConstants.driveCurLim);
 
     // Initial configs for the drive and steer motors and the azimuth encoder; these cannot be null.
     // Some configs will be overwritten; check the `with*InitialConfigs()` API documentation.
-    private static final TalonFXConfiguration driveInitialConfigs = new TalonFXConfiguration()
-        .withCurrentLimits(
-            new CurrentLimitsConfigs()
-                .withStatorCurrentLimit(Amps.of(RobotConstants.driveCurLim))
-                .withStatorCurrentLimitEnable(true));
+    // The drive stator current limit is one of them (it comes from kSlipCurrent), so it isn't set here.
+    private static final TalonFXConfiguration driveInitialConfigs = new TalonFXConfiguration();
     private static final TalonFXConfiguration steerInitialConfigs = new TalonFXConfiguration()
         .withCurrentLimits(
             new CurrentLimitsConfigs()
