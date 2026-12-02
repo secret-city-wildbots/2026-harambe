@@ -33,6 +33,7 @@ import org.ironmaple.simulation.drivesims.SwerveDriveSimulation;
 import frc.robot.generated.TunerConstants;
 import frc.robot.generated.TunerConstants.TunerSwerveDrivetrain;
 
+import java.util.Optional;
 import java.util.function.Supplier;
 
 /**
@@ -211,6 +212,48 @@ public class CommandSwerveDrivetrain extends TunerSwerveDrivetrain implements Su
             DriverStation.reportError(
                     "Failed to load PathPlanner config and configure AutoBuilder", ex.getStackTrace());
         }
+    }
+
+    /*
+     * Two clocks: Limelight (and WPILib's Timer) stamp time on the FPGA clock, but CTRE's drivetrain keeps its pose
+     * history on its own clock, Utils.getCurrentTimeSeconds(). These overrides convert once, here, so every caller can
+     * pass a Limelight timestamp unchanged. They are the same overrides as CTRE's own example drivetrain.
+     */
+
+    /**
+     * Adds a vision measurement to the Kalman Filter.
+     *
+     * @param visionRobotPoseMeters The pose of the robot as measured by the vision camera.
+     * @param timestampSeconds The timestamp of the vision measurement, on the FPGA clock (as Limelight reports it).
+     */
+    @Override
+    public void addVisionMeasurement(Pose2d visionRobotPoseMeters, double timestampSeconds) {
+        super.addVisionMeasurement(visionRobotPoseMeters, Utils.fpgaToCurrentTime(timestampSeconds));
+    }
+
+    /**
+     * Adds a vision measurement to the Kalman Filter.
+     *
+     * @param visionRobotPoseMeters The pose of the robot as measured by the vision camera.
+     * @param timestampSeconds The timestamp of the vision measurement, on the FPGA clock (as Limelight reports it).
+     * @param visionMeasurementStdDevs Standard deviations of the vision pose measurement in the form [x, y, theta],
+     *     with units in meters and radians.
+     */
+    @Override
+    public void addVisionMeasurement(
+            Pose2d visionRobotPoseMeters, double timestampSeconds, Matrix<N3, N1> visionMeasurementStdDevs) {
+        super.addVisionMeasurement(
+                visionRobotPoseMeters, Utils.fpgaToCurrentTime(timestampSeconds), visionMeasurementStdDevs);
+    }
+
+    /**
+     * Returns the pose at a given time, if the pose history is not empty.
+     *
+     * @param timestampSeconds The time, on the FPGA clock.
+     */
+    @Override
+    public Optional<Pose2d> samplePoseAt(double timestampSeconds) {
+        return super.samplePoseAt(Utils.fpgaToCurrentTime(timestampSeconds));
     }
 
     /**
