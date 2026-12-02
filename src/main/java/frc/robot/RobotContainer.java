@@ -27,6 +27,7 @@ import edu.wpi.first.wpilibj.smartdashboard.SendableChooser;
 import edu.wpi.first.wpilibj.smartdashboard.SmartDashboard;
 import edu.wpi.first.wpilibj.DriverStation;
 import edu.wpi.first.wpilibj2.command.Command;
+import edu.wpi.first.wpilibj2.command.CommandScheduler;
 import edu.wpi.first.wpilibj2.command.Commands;
 import edu.wpi.first.wpilibj2.command.ParallelCommandGroup;
 import edu.wpi.first.wpilibj2.command.button.CommandXboxController;
@@ -136,6 +137,7 @@ public class RobotContainer {
             indexer = new IndexerSim();
             elevator = new ElevatorSim();
         }
+        registerMechanisms(intake, shooter, transfer, indexer, elevator);
 
         new EventTrigger("Intake").toggleOnTrue(Commands.runEnd(intake::startIntaking, intake::stop, intake));
         new EventTrigger("AimAndShoot").toggleOnTrue(new Shoot(shooter, indexer, transfer));
@@ -158,6 +160,16 @@ public class RobotContainer {
 
         drivetrain.resetPose(new Pose2d(3, 3, new Rotation2d()));
 
+    }
+
+    /**
+     * Registers the mechanisms with the CommandScheduler. From then on, the scheduler calls each one's
+     * periodic() (and simulationPeriodic() in simulation) once per loop, before it runs commands.
+     * They implement Subsystem but don't extend SubsystemBase, so nothing else registers them.
+     */
+    static void registerMechanisms(Intake intake, Shooter shooter, Transfer transfer, Indexer indexer,
+        Elevator elevator) {
+        CommandScheduler.getInstance().registerSubsystem(intake, shooter, transfer, indexer, elevator);
     }
 
     /**

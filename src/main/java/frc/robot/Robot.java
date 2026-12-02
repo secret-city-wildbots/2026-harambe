@@ -68,10 +68,8 @@ public class Robot extends TimedRobot {
 
     @Override
     public void robotPeriodic() {
-        m_robotContainer.intake.periodic();
+        // Runs every registered subsystem's periodic() (RobotContainer.registerMechanisms), then the commands.
         CommandScheduler.getInstance().run();
-
-        m_robotContainer.shooter.periodic();
 
         /*
          * This example of adding Limelight is very simple and may not be sufficient for
@@ -94,8 +92,6 @@ public class Robot extends TimedRobot {
         }
 
         m_robotContainer.dashboard.update();
-
-        m_robotContainer.elevator.periodic();
 
         LimelightHelpers.PoseEstimate bestPose = vision.getBestPose();
         //Vision.FusedVisionResult fusedPose = vision.fuseFourLimelights();
