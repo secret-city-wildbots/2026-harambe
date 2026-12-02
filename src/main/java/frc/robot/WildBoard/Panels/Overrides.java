@@ -44,7 +44,8 @@ public class Overrides extends WBPanel {
             return;
         }
 
-        Boolean[] newVals = Arrays.stream(msg.split(",")).map(s -> (s == "1") ? true : false).toArray(Boolean[]::new);
+        // Compare Strings with .equals (same letters), not == (same object). split() makes new String objects.
+        Boolean[] newVals = Arrays.stream(msg.split(",")).map(s -> "1".equals(s)).toArray(Boolean[]::new);
         for (int i = 0; i < newVals.length; i++) {
             if (newVals[i] != overrideVals[i]) {
                 overrideVals[i] = newVals[i];
