@@ -6,8 +6,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.pathplanner.lib.config.RobotConfig;
+import com.pathplanner.lib.path.PathPlannerPath;
+import com.pathplanner.lib.trajectory.PathPlannerTrajectory;
 import edu.wpi.first.hal.HAL;
+import edu.wpi.first.math.geometry.Rotation2d;
 import edu.wpi.first.math.geometry.Translation2d;
+import edu.wpi.first.math.kinematics.ChassisSpeeds;
 import frc.robot.generated.TunerConstants;
 import java.io.File;
 import java.io.IOException;
@@ -45,6 +49,20 @@ class PathPlannerSettingsTest {
         double planned = pathPlanner.moduleConfig.maxDriveVelocityMPS;
         assertTrue(planned < freeSpeed,
             "PathPlanner's top speed " + planned + " m/s is not below the free speed " + freeSpeed + " m/s");
+    }
+
+    @Test
+    void pathPlannerCanAccelerateTheRobot() throws Exception {
+        // Catches a top speed and current limit that leave PathPlanner no torque to accelerate with. PathPlanner
+        // counts the current the motor draws at the top speed as friction; if that is as big as the current limit,
+        // it plans zero acceleration and every auto stands still.
+        PathPlannerPath path = PathPlannerPath.fromPathFile("back+shoot"); // the default auto, guchi
+        PathPlannerTrajectory trajectory = path.generateTrajectory(new ChassisSpeeds(), new Rotation2d(), pathPlanner);
+        double seconds = trajectory.getTotalTimeSeconds();
+        assertTrue(Double.isFinite(seconds) && seconds < 10.0,
+            "the default auto's path takes " + seconds + " s, so PathPlanner cannot accelerate the robot");
+        assertTrue(trajectory.sample(0.5).linearVelocity > 0.1,
+            "half a second in, PathPlanner plans " + trajectory.sample(0.5).linearVelocity + " m/s");
     }
 
     @Test

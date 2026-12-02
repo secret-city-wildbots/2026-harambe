@@ -37,7 +37,7 @@
   "driveGearing": 6.027,
   "maxDriveSpeed": 4.35,
   "driveMotorType": "krakenX60",
-  "driveCurrentLimit": 35.0,
+  "driveCurrentLimit": 120.0,
   "wheelCOF": 1.2,
   "flModuleX": 0.276225,
   "flModuleY": 0.276225,
