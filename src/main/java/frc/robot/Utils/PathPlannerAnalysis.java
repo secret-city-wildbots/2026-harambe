@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.TreeSet;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -47,35 +48,37 @@ public final class PathPlannerAnalysis {
      * Mirror of the EventTrigger bindings in RobotContainer.
      *
      * <p>
-     * <b>VERIFY THIS BEFORE TRUSTING THE ANALYSIS IN THIS REPO.</b> This
-     * table was carried over from 2026-Robot. As of the port, this repo binds
-     * no EventTriggers at all and none of the commands named below exist here,
-     * so it is a template, not a description of this robot.
-     *
-     * <p>
-     * When you add triggers to {@code RobotContainer}, make this table match
-     * them: the schedule kind ({@code onTrue} / {@code toggleOnTrue}), the
-     * command's {@code addRequirements(...)} subsystems, and whether it has an
-     * {@code isFinished()}. Those last two are what make the cancellation and
+     * When you add or change a trigger in {@code RobotContainer}, make this
+     * table match it: the schedule kind ({@code onTrue} / {@code toggleOnTrue}),
+     * the command's {@code addRequirements(...)} subsystems, and whether it has
+     * an {@code isFinished()}. Those last two are what make the cancellation and
      * shot-parity analysis correct — a wrong entry produces confidently wrong
      * findings. Keep {@code tools/pathplanner_audit.py}'s TRIGGERS in sync too.
+     * {@code PathPlannerAnalysisTest} fails if the three disagree.
+     *
+     * <p>
+     * A marker name missing from this table is bound to nothing, so it does
+     * nothing when it fires. That is a warning, not a load failure.
      */
     private record Trigger(String kind, String cmd, Set<String> reqs, boolean forever) {
     }
 
     private static final Map<String, Trigger> TRIGGERS = Map.of(
-        "Intake", new Trigger("onTrue", "AutoIntakeExtend",
-            Set.of("intake", "intakeExtension"), false),
-        "IntakeRetract", new Trigger("onTrue", "AutoIntakeRetract",
-            Set.of("intake", "intakeExtension"), false),
-        "StopIntake", new Trigger("onTrue", "AutoIntakeStop",
-            Set.of("intake"), false),
-        "Shoot", new Trigger("onTrue", "AutoStartIndexCommand",
-            Set.of("transfer", "indexer"), false),
-        "ShootStop", new Trigger("onTrue", "AutoStopIndexCommand",
-            Set.of("transfer", "indexer"), false),
-        "AimAndShoot", new Trigger("toggleOnTrue", "AimAndShootCommand",
-            Set.of("shooter", "transfer", "indexer"), true));
+        "Intake", new Trigger("toggleOnTrue", "Intake runEnd",
+            Set.of("intake"), true),
+        "AimAndShoot", new Trigger("toggleOnTrue", "Shoot",
+            Set.of("shooter", "transfer", "indexer"), true),
+        "SimpleShoot", new Trigger("toggleOnTrue", "SimpleShoot",
+            Set.of("shooter", "transfer", "indexer"), true),
+        "ClimbL1", new Trigger("toggleOnTrue", "ClimbSequenceL1",
+            Set.of("lift"), false));
+
+    /** Marker name to schedule kind, for PathPlannerAnalysisTest to compare with RobotContainer. */
+    static Map<String, String> triggerKinds() {
+        Map<String, String> out = new TreeMap<>();
+        TRIGGERS.forEach((name, t) -> out.put(name, t.kind()));
+        return out;
+    }
 
     private static final String[][] ZONES = {
         { "LT-", "Left Trench" }, { "RT-", "Right Trench" }, { "LB-", "Left Bump" },
@@ -221,68 +224,46 @@ public final class PathPlannerAnalysis {
             // --- replay the markers -------------------------------------
             List<Map<String, Object>> intake = new ArrayList<>();
             List<Map<String, Object>> shoot = new ArrayList<>();
-            Double openIntake = null;
-            Double openShot = null;
+            Map<String, Running> running = new LinkedHashMap<>(); // trigger name -> its command, still running
             int shotN = 0;
-            boolean intakeDown = false;
 
             for (Map<String, Object> ev : events) {
                 String n = (String) ev.get("n");
                 double g = num(ev.get("g"));
                 String where = ev.get("p") + " @" + fmt(num(ev.get("l")));
-                if (!TRIGGERS.containsKey(n)) {
-                    issues.add(issue("err", "[" + where + "] '" + n + "' is not bound in RobotContainer"));
+                Trigger t = TRIGGERS.get(n);
+                if (t == null) {
+                    // PathPlanner just sets a flag nobody reads. The auto still loads.
+                    issues.add(issue("warn", "[" + where + "] '" + n
+                        + "' is not bound in RobotContainer, so this marker does nothing"));
                     continue;
                 }
-                switch (n) {
-                    case "AimAndShoot" -> {
-                        if (openShot != null) {
-                            shoot.add(span(openShot, g, shotN, false));
-                            openShot = null;
-                        } else {
-                            shotN++;
-                            openShot = g;
-                        }
-                    }
-                    case "Shoot", "ShootStop" -> {
-                        if (openShot != null) {
-                            shoot.add(span(openShot, g, shotN, false));
-                            issues.add(issue("err", "[" + where + "] '" + n
-                                + "' requires transfer+indexer and CANCELS shot #" + shotN
-                                + " — the toggle flips off with no marker, inverting"
-                                + " AimAndShoot parity for the rest of the auto"));
-                            openShot = null;
-                        }
-                    }
-                    case "Intake" -> {
-                        if (intakeDown) {
-                            issues.add(issue("warn", "[" + where + "] 'Intake' fired while already down"));
-                        } else {
-                            openIntake = g;
-                        }
-                        intakeDown = true;
-                    }
-                    case "IntakeRetract", "StopIntake" -> {
-                        if (!intakeDown) {
-                            issues.add(issue("warn", "[" + where + "] '" + n + "' but intake was never down"));
-                        } else {
-                            intake.add(span(openIntake, g, 0, false));
-                            openIntake = null;
-                        }
-                        intakeDown = false;
-                    }
-                    default -> {
-                    }
+                // A toggle that is already running: this marker stops it.
+                if (t.kind().equals("toggleOnTrue") && running.containsKey(n)) {
+                    endSpan(n, running.remove(n), g, false, intake, shoot);
+                    continue;
                 }
+                // Starting: anything holding one of our requirements is cancelled.
+                running.entrySet().removeIf(other -> {
+                    Set<String> shared = new TreeSet<>(TRIGGERS.get(other.getKey()).reqs());
+                    shared.retainAll(t.reqs());
+                    if (shared.isEmpty())
+                        return false;
+                    issues.add(issue("err", "[" + where + "] '" + n + "' requires " + shared
+                        + " and CANCELS '" + other.getKey() + "' started at [" + other.getValue().where()
+                        + "] — the toggle flips off with no marker, inverting its parity for the rest of the auto"));
+                    endSpan(other.getKey(), other.getValue(), g, false, intake, shoot);
+                    return true;
+                });
+                if (t.reqs().contains("shooter"))
+                    shotN++;
+                if (t.forever())
+                    running.put(n, new Running(g, where, shotN));
             }
-            if (openIntake != null) {
-                intake.add(span(openIntake, total, 0, true));
-                issues.add(issue("warn", "ends with intake still down"));
-            }
-            if (openShot != null) {
-                shoot.add(span(openShot, total, shotN, true));
-                issues.add(issue("warn", "ends with shot #" + shotN
-                    + " still running (odd AimAndShoot count) — shooter carries into teleop"));
+            for (Map.Entry<String, Running> r : running.entrySet()) {
+                endSpan(r.getKey(), r.getValue(), total, true, intake, shoot);
+                issues.add(issue("warn", "ends with '" + r.getKey()
+                    + "' still running (odd count) — it carries into teleop"));
             }
 
             int errs = 0, warns = 0;
@@ -392,6 +373,20 @@ public final class PathPlannerAnalysis {
 
     private static double num(Object o) {
         return o instanceof Number ? ((Number) o).doubleValue() : 0.0;
+    }
+
+    /** A command a marker started that is still running: where it started, and its shot number (0 if not a shot). */
+    private record Running(double start, String where, int shot) {
+    }
+
+    /** Records the span a command ran for on the dashboard's intake or shooting lane. */
+    private static void endSpan(String name, Running r, double end, boolean open,
+        List<Map<String, Object>> intake, List<Map<String, Object>> shoot) {
+        if (name.equals("Intake")) {
+            intake.add(span(r.start(), end, 0, open));
+        } else if (TRIGGERS.get(name).reqs().contains("shooter")) {
+            shoot.add(span(r.start(), end, r.shot(), open));
+        }
     }
 
     private static Map<String, Object> span(double a, double b, int n, boolean open) {
