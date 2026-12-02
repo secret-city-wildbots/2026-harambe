@@ -53,6 +53,10 @@ public class Vision extends SubsystemBase {
     private final Supplier<Pose2d> poseSupplier;
     private final Supplier<Rotation2d> rotation2dSupplier;
 
+    // Skip camera poses while spinning faster than this. omegaRpsSupplier is in rotations per second,
+    // so the limit must be too: 720 degrees per second / 360 degrees per rotation = 2 rotations per second.
+    private static final double MAX_SPIN_ROTATIONS_PER_SECOND = 720.0 / 360.0;
+
     /*
      * TODO: Add all Zones
      * Limelight Zoning disabling all other tags other then the ones listed in that
@@ -107,8 +111,8 @@ public class Vision extends SubsystemBase {
             // If the pose has 0 tag counts skip this instance
             if (pose.tagCount == 0)
                 continue;
-            // If we are spinning faster than 720 deg / sec skip this instance
-            if (Math.abs(omegaRpsSupplier.getAsDouble()) > 720)
+            // If we are spinning faster than 720 deg / sec (2 rotations / sec) skip this instance
+            if (Math.abs(omegaRpsSupplier.getAsDouble()) > MAX_SPIN_ROTATIONS_PER_SECOND)
                 continue;
 
             // Score the pose estimate
