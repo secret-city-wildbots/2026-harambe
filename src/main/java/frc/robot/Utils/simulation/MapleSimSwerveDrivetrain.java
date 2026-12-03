@@ -8,6 +8,8 @@ package frc.robot.Utils.simulation;
 
 import static edu.wpi.first.units.Units.*;
 
+import java.util.function.Consumer;
+
 import com.ctre.phoenix6.configs.CANcoderConfiguration;
 import com.ctre.phoenix6.configs.Slot0Configs;
 import com.ctre.phoenix6.configs.TalonFXConfiguration;
@@ -22,6 +24,7 @@ import com.ctre.phoenix6.swerve.SwerveDrivetrain;
 import com.ctre.phoenix6.swerve.SwerveModule;
 import com.ctre.phoenix6.swerve.SwerveModuleConstants;
 import edu.wpi.first.math.geometry.Pose2d;
+import edu.wpi.first.math.geometry.Rotation2d;
 import edu.wpi.first.math.geometry.Translation2d;
 import edu.wpi.first.math.system.plant.DCMotor;
 import edu.wpi.first.units.measure.*;
@@ -47,6 +50,8 @@ import org.ironmaple.simulation.motorsims.SimulatedMotorController;
  */
 public class MapleSimSwerveDrivetrain {
     private final Pigeon2SimState pigeonSim;
+    private Rotation2d publishedYaw = Rotation2d.kZero;
+    private Rotation2d yawOffset = Rotation2d.kZero;
     private final SimSwerveModule[] simModules;
     public final SwerveDriveSimulation mapleSimDrive;
 
@@ -117,12 +122,22 @@ public class MapleSimSwerveDrivetrain {
      * <p>Updates the Maple-Sim simulation and injects the results into the simulated CTRE devices, including motors and
      * the IMU.
      */
-    public void update() {
+    public synchronized void update() {
         SimulatedArena.getInstance().simulationPeriodic();
-        pigeonSim.setRawYaw(
-                mapleSimDrive.getSimulatedDriveTrainPose().getRotation().getMeasure());
+        publishedYaw = mapleSimDrive.getSimulatedDriveTrainPose().getRotation().plus(yawOffset);
+        pigeonSim.setRawYaw(publishedYaw.getMeasure());
         pigeonSim.setAngularVelocityZ(RadiansPerSecond.of(
                 mapleSimDrive.getDriveTrainSimulatedChassisSpeedsRobotRelative().omegaRadiansPerSecond));
+    }
+
+    /**
+     * Move the simulated robot and reset the estimator between physics updates.
+     * The teleport changes the field pose without injecting a turn into the gyro.
+     */
+    public synchronized void resetPose(Pose2d pose, Consumer<Pose2d> resetOdometry) {
+        mapleSimDrive.setSimulationWorldPose(pose);
+        yawOffset = publishedYaw.minus(pose.getRotation());
+        resetOdometry.accept(pose);
     }
 
     /**
