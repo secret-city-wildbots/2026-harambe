@@ -23,7 +23,6 @@ import edu.wpi.first.wpilibj.DriverStation;
 import edu.wpi.first.wpilibj.DriverStation.Alliance;
 import edu.wpi.first.wpilibj.Notifier;
 import edu.wpi.first.wpilibj.RobotController;
-import edu.wpi.first.wpilibj.Timer;
 import edu.wpi.first.wpilibj2.command.Command;
 import edu.wpi.first.wpilibj2.command.Subsystem;
 import edu.wpi.first.wpilibj2.command.sysid.SysIdRoutine;
@@ -314,13 +313,11 @@ public class CommandSwerveDrivetrain extends TunerSwerveDrivetrain implements Su
 
     @Override
     public void resetPose(Pose2d pose) {
-        if (this.mapleSimSwerveDrivetrain != null) {
-            // Simulation only: move the simulated robot, then give the physics a moment to catch up.
-            // Never wait like this on the real robot: Timer.delay stops the whole robot loop.
-            mapleSimSwerveDrivetrain.mapleSimDrive.setSimulationWorldPose(pose);
-            Timer.delay(0.1);
+        if (mapleSimSwerveDrivetrain != null) {
+            mapleSimSwerveDrivetrain.resetPose(pose, super::resetPose);
+        } else {
+            super.resetPose(pose);
         }
-        super.resetPose(pose);
     }
 
     /**
