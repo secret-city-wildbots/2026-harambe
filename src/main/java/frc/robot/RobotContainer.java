@@ -26,6 +26,7 @@ import edu.wpi.first.wpilibj.RobotBase;
 import edu.wpi.first.wpilibj.smartdashboard.SendableChooser;
 import edu.wpi.first.wpilibj.smartdashboard.SmartDashboard;
 import edu.wpi.first.wpilibj.DriverStation;
+import java.util.List;
 import edu.wpi.first.wpilibj2.command.Command;
 import edu.wpi.first.wpilibj2.command.Commands;
 import edu.wpi.first.wpilibj2.command.ParallelCommandGroup;
@@ -156,6 +157,11 @@ public class RobotContainer {
 
         configureBindings();
 
+        // Publish the chooser. onChange runs on the robot thread (during SmartDashboard.updateValues),
+        // so the chosen auto is built while the robot is disabled, not at the start of autonomous.
+        autoChooser.onChange(this::buildChosenAuto);
+        SmartDashboard.putData("Auto Chooser", autoChooser);
+
         drivetrain.resetPose(new Pose2d(3, 3, new Rotation2d()));
 
     }
@@ -165,10 +171,20 @@ public class RobotContainer {
      * .auto filename (no extension, e.g. "RT-2Dip") to pick an auto from code;
      * leave it "" to require arming in the dashboard's Autos tab.
      */
-    private static final String DEFAULT_AUTO = "guchi";
+    static final String DEFAULT_AUTO = "guchi";
 
     /** Auto armed from the dashboard's Autos tab, or null if none. */
     private Command armedAuto = null;
+
+    /**
+     * A standard WPILib chooser listing every auto by name, for any dashboard (Elastic, Shuffleboard,
+     * SmartDashboard) and for automated simulation runs. Only the name is stored here; the auto is
+     * built when someone picks it, never all at boot.
+     */
+    private final SendableChooser<String> autoChooser = autoChooser(AutoBuilder.getAllAutoNames(), DEFAULT_AUTO);
+
+    /** The auto picked on the chooser, built when it was picked, or null if none was picked. */
+    private Command chosenAuto = null;
 
     private void configureBindings() {
 
@@ -268,10 +284,40 @@ public class RobotContainer {
         drivetrain.registerTelemetry(logger::telemeterize);
     }
 
+    /**
+     * A chooser of auto names with the default preselected. Nothing is built here, so a broken auto
+     * file cannot stop the robot program from starting.
+     */
+    static SendableChooser<String> autoChooser(List<String> names, String defaultName) {
+        SendableChooser<String> chooser = new SendableChooser<>();
+        chooser.setDefaultOption(defaultName, defaultName);
+        for (String name : names) {
+            if (!name.equals(defaultName)) {
+                chooser.addOption(name, name);
+            }
+        }
+        return chooser;
+    }
+
+    /** Build the auto picked on the chooser. A file that fails to load is reported, not thrown. */
+    private void buildChosenAuto(String name) {
+        try {
+            chosenAuto = new PathPlannerAuto(name);
+        } catch (RuntimeException e) {
+            chosenAuto = null;
+            DriverStation.reportError("Auto Chooser: '" + name + "' failed to load: " + e.getMessage(), false);
+        }
+    }
+
     public Command getAutonomousCommand() { //Yes jasper, its 2 am and i want to go to bed.. don't judge :sob:e 
         /* Run the auto armed in the dashboard's "Autos" tab */
         if (armedAuto != null) {
             return armedAuto;
+        }
+
+        /* Nothing armed in WildBoard: run the auto picked on the Auto Chooser, if one was picked */
+        if (chosenAuto != null) {
+            return chosenAuto;
         }
 
         /* Nothing armed — fall back to the auto hardcoded in DEFAULT_AUTO */
