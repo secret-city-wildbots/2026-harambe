@@ -8,6 +8,12 @@ java {
     targetCompatibility = JavaVersion.VERSION_17
 }
 
+// Read every .java file as UTF-8 on every computer. Without this, JDK 17 on Windows reads them in
+// the system encoding (Windows-1252), and text like an em dash compiles into garbled characters.
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+}
+
 def ROBOT_MAIN_CLASS = "frc.robot.Main"
 
 // Define my targets (RoboRIO) and artifacts (deployable files)
